@@ -1,5 +1,11 @@
 import { useState } from "react";
-import type { CorrelatedFinding, Severity, SeverityDistribution } from "../types";
+import type {
+  CorrelatedFinding,
+  LifecycleSummary,
+  RAGComparisonSummary,
+  Severity,
+  SeverityDistribution,
+} from "../types";
 import { RagVerdictBadge } from "./CorrelatedFindingsTable";
 import { RagComparisonModal } from "./RagComparisonModal";
 import { SEVERITY_STYLE } from "./Badge";
@@ -25,11 +31,28 @@ import { motion, AnimatePresence } from "framer-motion";
 interface IssuesViewProps {
   findings: CorrelatedFinding[];
   distribution: SeverityDistribution;
+  preFilterFindings?: CorrelatedFinding[];
+  filteredFalsePositives?: CorrelatedFinding[];
+  beforeDistribution?: SeverityDistribution | null;
+  afterDistribution?: SeverityDistribution | null;
+  ragComparison?: RAGComparisonSummary | null;
+  lifecycleSummary?: LifecycleSummary | null;
   onNewPentest: () => void;
 }
 
-export function IssuesView({ findings, distribution, onNewPentest }: IssuesViewProps) {
-  const [activeStatusTab, setActiveStatusTab] = useState<"all" | "open" | "in_progress" | "snoozed" | "fixed" | "ignored">("open");
+export function IssuesView({
+  findings,
+  distribution,
+  preFilterFindings = [],
+  filteredFalsePositives = [],
+  beforeDistribution = null,
+  afterDistribution = null,
+  ragComparison = null,
+  lifecycleSummary = null,
+  onNewPentest,
+}: IssuesViewProps) {
+  const [fpViewMode, setFpViewMode] = useState<"after_fp" | "before_fp" | "diff_removed">("after_fp");
+  const [activeStatusTab, setActiveStatusTab] = useState<"all" | "open" | "in_progress" | "snoozed" | "fixed" | "ignored">("all");
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState<string>("All");
   const [verdictFilter, setVerdictFilter] = useState<string>("All");
@@ -46,7 +69,22 @@ export function IssuesView({ findings, distribution, onNewPentest }: IssuesViewP
     setFindingStatuses((prev) => ({ ...prev, [id]: newStatus }));
   };
 
-  const filtered = findings.filter((f) => {
+  const preList = preFilterFindings.length > 0 ? preFilterFindings : findings;
+  const activeDataset =
+    fpViewMode === "before_fp"
+      ? preList
+      : fpViewMode === "diff_removed"
+      ? filteredFalsePositives
+      : findings;
+
+  const beforeCount = ragComparison?.before_fp_count ?? preList.length;
+  const afterCount = ragComparison?.after_fp_count ?? findings.length;
+  const removedCount = ragComparison?.filtered_false_positives_count ?? filteredFalsePositives.length;
+  const beforeDist = beforeDistribution || ragComparison?.before_severity_distribution || distribution;
+  const afterDist = afterDistribution || ragComparison?.after_severity_distribution || distribution;
+  const sevChanges = ragComparison?.severity_changes || [];
+
+  const filtered = activeDataset.filter((f) => {
     const status = getStatus(f.correlation_id);
     if (activeStatusTab !== "all" && status !== activeStatusTab) {
       return false;
@@ -73,10 +111,10 @@ export function IssuesView({ findings, distribution, onNewPentest }: IssuesViewP
     return matchesSearch && matchesSeverity && matchesVerdict;
   });
 
-  const openCount = findings.filter((f) => getStatus(f.correlation_id) === "open").length;
-  const inProgressCount = findings.filter((f) => getStatus(f.correlation_id) === "in_progress").length;
-  const fixedCount = findings.filter((f) => getStatus(f.correlation_id) === "fixed").length;
-  const ignoredCount = findings.filter((f) => getStatus(f.correlation_id) === "ignored").length;
+  const openCount = activeDataset.filter((f) => getStatus(f.correlation_id) === "open").length;
+  const inProgressCount = activeDataset.filter((f) => getStatus(f.correlation_id) === "in_progress").length;
+  const fixedCount = activeDataset.filter((f) => getStatus(f.correlation_id) === "fixed").length;
+  const ignoredCount = activeDataset.filter((f) => getStatus(f.correlation_id) === "ignored").length;
 
   return (
     <div className="w-full space-y-6">
@@ -116,10 +154,120 @@ export function IssuesView({ findings, distribution, onNewPentest }: IssuesViewP
         </div>
       </div>
 
+      {/* Before vs After False-Positive Filtering & Severity Diff Card */}
+      <div className="rounded-2xl border border-emerald-500/25 bg-[#0a0f0c] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <Scale size={15} className="text-emerald-400" />
+              Phase 4 False-Positive Filtering: Before vs. After & Differences
+            </h2>
+            <p className="text-[11px] text-neutral-400 mt-0.5">
+              Compares correlated findings prior to RAG triage against the filtered active set ({removedCount} noise / false positive finding{removedCount === 1 ? "" : "s"} suppressed).
+            </p>
+          </div>
+          <div className="flex items-center rounded-xl border border-neutral-800 bg-black/50 p-1 text-xs">
+            <button
+              onClick={() => setFpViewMode("after_fp")}
+              className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                fpViewMode === "after_fp" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30" : "text-neutral-400 hover:text-white"
+              }`}
+            >
+              After FP Filter ({afterCount})
+            </button>
+            <button
+              onClick={() => setFpViewMode("before_fp")}
+              className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                fpViewMode === "before_fp" ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-white"
+              }`}
+            >
+              Before FP Filter ({beforeCount})
+            </button>
+            <button
+              onClick={() => setFpViewMode("diff_removed")}
+              className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                fpViewMode === "diff_removed" ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "text-neutral-400 hover:text-white"
+              }`}
+            >
+              Filtered Diff (-{removedCount})
+            </button>
+          </div>
+        </div>
+
+        {/* Before vs After Severity Comparison Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs">
+          <div className="rounded-xl border border-neutral-800 bg-[#0d1110] p-3">
+            <span className="text-[10px] uppercase text-neutral-500 block">Total Diff</span>
+            <div className="mt-1 flex items-baseline gap-1.5 font-mono">
+              <span className="text-neutral-400">{beforeCount}</span>
+              <span className="text-neutral-600">→</span>
+              <span className="text-base font-bold text-emerald-300">{afterCount}</span>
+              <span className="text-[11px] text-rose-400 ml-auto">-{removedCount}</span>
+            </div>
+          </div>
+          {(["critical", "high", "medium", "low", "info"] as Severity[]).map((sev) => {
+            const bVal = beforeDist[sev] ?? 0;
+            const aVal = afterDist[sev] ?? 0;
+            const delta = aVal - bVal;
+            return (
+              <div key={sev} className="rounded-xl border border-neutral-800 bg-[#0d1110] p-3">
+                <span className="text-[10px] uppercase text-neutral-500 block">{sev}</span>
+                <div className="mt-1 flex items-baseline gap-1.5 font-mono">
+                  <span className="text-neutral-400">{bVal}</span>
+                  <span className="text-neutral-600">→</span>
+                  <span className="text-base font-bold text-white">{aVal}</span>
+                  {delta !== 0 && (
+                    <span className={`text-[11px] ml-auto ${delta < 0 ? "text-emerald-400" : "text-amber-400"}`}>
+                      {delta > 0 ? `+${delta}` : delta}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {sevChanges.length > 0 && (
+          <div className="rounded-xl border border-neutral-800/80 bg-black/40 p-3 space-y-1.5 max-h-36 overflow-y-auto">
+            <span className="text-[10px] uppercase tracking-wider font-mono text-neutral-400 block">
+              Classification & Severity Differences ({sevChanges.length})
+            </span>
+            {sevChanges.map((chg, idx) => (
+              <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-[11px] border-b border-neutral-800/50 pb-1 last:border-0 last:pb-0">
+                <span className="text-neutral-200 font-medium truncate max-w-md">{chg.vulnerability}</span>
+                <div className="flex items-center gap-2 font-mono text-[10px]">
+                  <span className="text-neutral-400 uppercase">{chg.original_severity}</span>
+                  <span className="text-neutral-600">→</span>
+                  <span className="text-emerald-300 uppercase">{chg.validated_severity}</span>
+                  <span className={`px-1.5 py-0.5 rounded border ${
+                    chg.action === "removed_false_positive"
+                      ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                      : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                  }`}>
+                    {chg.action === "removed_false_positive" ? "FILTERED FP" : "RECALIBRATED"}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {lifecycleSummary && (
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-neutral-300 pt-1">
+            <span className="text-neutral-500 uppercase">Phase 5 HSM Lifecycle:</span>
+            <span className="px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/30 text-blue-300">New: {lifecycleSummary.new}</span>
+            <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300">Persistent: {lifecycleSummary.persistent}</span>
+            <span className="px-2 py-0.5 rounded bg-neutral-800 border border-neutral-700 text-neutral-300">Not Observed: {lifecycleSummary.not_observed}</span>
+            <span className="px-2 py-0.5 rounded bg-purple-500/10 border border-purple-500/30 text-purple-300">Recurring: {lifecycleSummary.recurring}</span>
+            <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">Resolved: {lifecycleSummary.resolved}</span>
+          </div>
+        )}
+      </div>
+
       {/* Status Filter Tabs (Matching Screenshot 2) */}
       <div className="flex items-center gap-6 border-b border-neutral-800 text-xs">
         {[
-          { id: "all" as const, label: "All", count: findings.length },
+          { id: "all" as const, label: "All", count: activeDataset.length },
           { id: "open" as const, label: "Open", count: openCount },
           { id: "in_progress" as const, label: "In progress", count: inProgressCount },
           { id: "snoozed" as const, label: "Snoozed", count: 0 },

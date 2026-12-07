@@ -34,23 +34,38 @@ async def _run_real_scan(
     target_url = target if target.startswith(("http://", "https://")) else f"http://{target}"
     clean_host = _clean_host(target)
 
+    aggression = "1" if profile == "recon" else ("2" if profile == "web" else "3")
+    scan_timeout = 35.0 if profile == "recon" else (60.0 if profile == "web" else (90.0 if profile == "full" else 150.0))
+
     command = wrapper.build_execution_command([
         "--color=never",
-        "-a", "1",
+        "-a", aggression,
         target_url,
     ])
 
     if log_cb:
-        log_cb(f"Executing: {' '.join(command)}")
+        log_cb(f"Executing: {' '.join(command)} (aggression: {aggression}, timeout: {scan_timeout}s)")
 
+    output_text = ""
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             *command,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=scan_timeout)
         output_text = stdout.decode("utf-8", errors="replace")
+    except asyncio.TimeoutError:
+        if proc is not None:
+            try:
+                proc.kill()
+                await proc.wait()
+            except Exception:
+                pass
+        if log_cb:
+            log_cb(f"WhatWeb timed out after {scan_timeout}s.")
+        return []
     except Exception as exc:
         if log_cb:
             log_cb(f"WhatWeb error: {exc}")

@@ -81,7 +81,17 @@ class ScanStorage:
                 CREATE INDEX IF NOT EXISTS idx_logs_scan_id ON scan_logs(scan_id);
             """)
 
-            for col in ("current_phase TEXT", "llm_decision TEXT", "rag_comparison_summary TEXT"):
+            for col in (
+                "current_phase TEXT",
+                "llm_decision TEXT",
+                "rag_comparison_summary TEXT",
+                "mcp_executions TEXT",
+                "pre_filter_findings TEXT",
+                "filtered_false_positives TEXT",
+                "before_severity_distribution TEXT",
+                "after_severity_distribution TEXT",
+                "lifecycle_summary TEXT",
+            ):
                 try:
                     conn.execute(f"ALTER TABLE scans ADD COLUMN {col};")
                 except Exception:
@@ -176,18 +186,40 @@ class ScanStorage:
                     corr_count,
                 ))
 
-                # Update current_phase, llm_decision, and rag_comparison_summary if present
+                # Update current_phase, llm_decision, rag_comparison_summary, and Phase 3-5 metadata
                 try:
+                    pre_findings = [
+                        c.model_dump() if hasattr(c, "model_dump") else c
+                        for c in (getattr(job, "_pre_filter_findings", []) or [])
+                    ]
+                    filtered_fps = [
+                        c.model_dump() if hasattr(c, "model_dump") else c
+                        for c in (getattr(job, "_filtered_false_positives", []) or [])
+                    ]
+                    before_dist = getattr(job, "_before_severity_distribution", None)
+                    after_dist = getattr(job, "_after_severity_distribution", None)
                     conn.execute("""
                         UPDATE scans SET
                             current_phase = ?,
                             llm_decision = ?,
-                            rag_comparison_summary = ?
+                            rag_comparison_summary = ?,
+                            mcp_executions = ?,
+                            pre_filter_findings = ?,
+                            filtered_false_positives = ?,
+                            before_severity_distribution = ?,
+                            after_severity_distribution = ?,
+                            lifecycle_summary = ?
                         WHERE scan_id = ?
                     """, (
                         getattr(job, "current_phase", "initial_scanning"),
                         json.dumps(getattr(job, "llm_decision", None)) if getattr(job, "llm_decision", None) else None,
                         json.dumps(getattr(job, "rag_comparison_summary", None)) if getattr(job, "rag_comparison_summary", None) else None,
+                        json.dumps(getattr(job, "mcp_executions", []) or []),
+                        json.dumps(pre_findings) if pre_findings else None,
+                        json.dumps(filtered_fps) if filtered_fps else None,
+                        json.dumps(before_dist.model_dump() if hasattr(before_dist, "model_dump") else before_dist) if before_dist else None,
+                        json.dumps(after_dist.model_dump() if hasattr(after_dist, "model_dump") else after_dist) if after_dist else None,
+                        json.dumps(getattr(job, "lifecycle_summary", None)) if getattr(job, "lifecycle_summary", None) else None,
                         job.scan_id,
                     ))
                 except Exception:
@@ -291,6 +323,14 @@ class ScanStorage:
                 except Exception:
                     pass
 
+            def _json_col(col_name: str, default=None):
+                if col_name in row_keys and row[col_name]:
+                    try:
+                        return json.loads(row[col_name])
+                    except Exception:
+                        pass
+                return default
+
             return {
                 "scan_id": row["scan_id"],
                 "target": row["target"],
@@ -301,6 +341,12 @@ class ScanStorage:
                 "current_phase": row["current_phase"] if "current_phase" in row_keys else "completed",
                 "llm_decision": llm_dec,
                 "rag_comparison_summary": rag_summary,
+                "mcp_executions": _json_col("mcp_executions", []),
+                "pre_filter_findings": _json_col("pre_filter_findings", []),
+                "filtered_false_positives": _json_col("filtered_false_positives", []),
+                "before_severity_distribution": _json_col("before_severity_distribution", None),
+                "after_severity_distribution": _json_col("after_severity_distribution", None),
+                "lifecycle_summary": _json_col("lifecycle_summary", None),
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
                 "requested_by": row["requested_by"],

@@ -52,16 +52,17 @@ async def _run_real_scan(
     """Invoke the real `nuclei` binary if it's installed. Streams verbose execution logs and live findings."""
     target_url = target if target.startswith(("http://", "https://")) else f"http://{target}"
 
-    # Default to fast, targeted tags or LLM-selected tags to avoid hanging on 6,000+ templates
-    tags = template_tags or "tech,exposure,misconfig,cve"
-    scan_timeout = timeout or 45
+    # Default to targeted tags or LLM/template-selected tags
+    tags = template_tags or "tech,exposure,misconfig,cve,xss,sqli,lfi,ssrf,default-login"
+    default_timeout = 45 if profile == "recon" else (90 if profile == "web" else (180 if profile == "full" else 420))
+    scan_timeout = timeout or default_timeout
 
     extra_args = [
         "-tags", tags,
         "-H", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "-timeout", "3",
-        "-rate-limit", "25",
-        "-concurrency", "10",
+        "-timeout", "4",
+        "-rate-limit", "30",
+        "-concurrency", "15",
         "-retries", "1",
     ]
 
@@ -88,7 +89,7 @@ async def _run_real_scan(
             "-v",
             *extra_args,
         ]
-        command = wrapper.build_execution_command(nuclei_args)
+        command = wrapper.build_execution_command(nuclei_args, mount_dir=tmp_dir)
         timeout_label = f"{scan_timeout}s" if scan_timeout is not None else "UNLIMITED"
         if log_cb:
             log_cb(f"Executing: {' '.join(command)} (timeout: {timeout_label}, tags: {tags})")

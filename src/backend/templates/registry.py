@@ -77,9 +77,17 @@ class TemplateRegistry:
         if any(adm in joined for adm in ["phpmyadmin", "grafana", "kibana", "portainer", "cpanel", "adminer"]):
             return self._templates["internal_admin_panel_audit"]
 
-        # 6. API / Microservice
-        if any(api_tech in joined for api_tech in ["fastapi", "express", "graphql", "swagger", "openapi", "apollo"]):
+        # 6. Modern SPA, Legacy Monolith & API Audits
+        if any(api_tech in joined for api_tech in ["graphql", "apollo"]):
+            return self._templates["graphql_schema_abuse_audit"]
+        if any(api_tech in joined for api_tech in ["fastapi", "swagger", "openapi"]):
             return self._templates["api_microservice_audit"]
+        if any(spa in joined for spa in ["angular", "react", "vue", "express", "node.js", "nodejs", "webpack", "next.js", "juice shop"]):
+            return self._templates["spa_modern_js_audit"]
+        if any(jav in joined for jav in ["tomcat", "jetty", "jsp", "struts", "webgoat", "java"]):
+            return self._templates["java_servlet_tomcat_audit"]
+        if any(php in joined for php in ["php", "dvwa", "apache"]):
+            return self._templates["php_legacy_monolith_audit"]
         if "grpc" in joined or "protobuf" in joined:
             return self._templates["microservice_grpc_protobuf_audit"]
         if "websocket" in joined or "socket.io" in joined or "ws://" in joined:

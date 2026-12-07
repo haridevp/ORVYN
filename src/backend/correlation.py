@@ -7,6 +7,7 @@ multiple independent tools corroborate a finding.
 """
 
 import re
+import urllib.parse
 from difflib import SequenceMatcher
 from typing import Optional
 from uuid import uuid4
@@ -17,6 +18,47 @@ SIMILARITY_THRESHOLD = 0.55
 BASE_CONFIDENCE = 45
 CONFIDENCE_PER_EXTRA_TOOL = 25
 MAX_CONFIDENCE = 97
+
+
+def _canonical_target(target: str) -> str:
+    """Normalize target string to host[:port] so cross-scanner scheme differences match."""
+    raw = (target or "").strip().lower()
+    if not raw:
+        return ""
+    if "://" in raw:
+        parsed = urllib.parse.urlparse(raw)
+        host = parsed.hostname or raw
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        return f"{host}:{port}"
+    host_part = raw.split("/")[0]
+    return host_part
+
+
+def _semantic_family(text: str) -> Optional[str]:
+    """Identify canonical vulnerability concept families phrased differently across scanners."""
+    low = (text or "").lower()
+    if "strict-transport-security" in low or "hsts" in low:
+        return "hsts_header"
+    if "content-security-policy" in low or "content security policy" in low or ("csp" in low and ("missing" in low or "not set" in low or "header" in low)):
+        return "csp_header"
+    if "x-frame-options" in low or "anti-clickjacking" in low or "clickjacking" in low:
+        return "clickjacking_xfo"
+    if "x-content-type-options" in low or "mime type confusion" in low or "nosniff" in low:
+        return "xcto_header"
+    if "httponly" in low and "cookie" in low:
+        return "cookie_httponly"
+    if "samesite" in low and "cookie" in low:
+        return "cookie_samesite"
+    if "cross-domain misconfiguration" in low or "access-control-allow-origin" in low or "cors arbitrary origin" in low:
+        return "cors_wildcard_origin"
+    # Exposed endpoint route equivalence across FFuf & HexStrike MCP probes
+    if any(k in low for k in ("discovered sensitive endpoint", "exposed ", "unauthenticated application", "configuration exposure", "admin endpoint", "metrics")):
+        path_match = re.search(r"(/[a-z0-9._/\-]+)", low)
+        if path_match:
+            p = path_match.group(1).rstrip("/") or "/"
+            if not p.startswith("//"):
+                return f"endpoint:{p}"
+    return None
 
 
 def _extract_vuln_id(title: str) -> Optional[str]:
@@ -51,6 +93,10 @@ def _is_same_vulnerability(a: str, b: str) -> bool:
     if (id_a is None) != (id_b is None):
         # One has a specific advisory/CVE and the other does not -> keep distinct
         return False
+    fam_a = _semantic_family(a)
+    fam_b = _semantic_family(b)
+    if fam_a and fam_b:
+        return fam_a == fam_b
     # Neither has an advisory/CVE ID: use title similarity
     return _similarity(a, b) >= SIMILARITY_THRESHOLD
 
@@ -58,10 +104,11 @@ def _is_same_vulnerability(a: str, b: str) -> bool:
 def _group_findings(findings: list[ScannerFinding]) -> list[list[ScannerFinding]]:
     groups: list[list[ScannerFinding]] = []
     for finding in findings:
+        target_key = _canonical_target(finding.target)
         placed = False
         for group in groups:
             representative = group[0]
-            if representative.target != finding.target:
+            if _canonical_target(representative.target) != target_key:
                 continue
             if _is_same_vulnerability(representative.vulnerability, finding.vulnerability):
                 group.append(finding)

@@ -13,13 +13,26 @@ const TOOL: Record<ScannerName, { label: string; icon: React.ReactNode; bg: stri
   ffuf: { label: "FFUF", icon: <Search size={12} />, bg: "bg-violet-500/20", text: "text-violet-400", border: "border-violet-500/30" },
 };
 
-export function toolLabel(tool: ScannerName): string {
-  return TOOL[tool]?.label ?? tool;
+export function toolLabel(tool: ScannerName | string): string {
+  if (tool in TOOL) {
+    return TOOL[tool as ScannerName].label;
+  }
+  return String(tool).replace(/^hexstrike_/, "MCP: ").replace(/_/g, " ");
 }
 
-export function ToolMonogram({ tool, size = 24 }: { tool: ScannerName; size?: number }) {
-  const t = TOOL[tool];
-  if (!t) return null;
+export function ToolMonogram({ tool, size = 24 }: { tool: ScannerName | string; size?: number }) {
+  const t = TOOL[tool as ScannerName];
+  if (!t) {
+    return (
+      <span
+        className="flex shrink-0 items-center justify-center rounded-full border border-indigo-500/30 bg-indigo-500/20 text-indigo-300 shadow-sm backdrop-blur-sm"
+        style={{ width: size, height: size }}
+        title={toolLabel(tool)}
+      >
+        <Shield size={Math.max(10, Math.round(size * 0.5))} />
+      </span>
+    );
+  }
   return (
     <span
       className={`flex shrink-0 items-center justify-center rounded-full border ${t.border} ${t.bg} ${t.text} shadow-sm backdrop-blur-sm`}
@@ -31,9 +44,16 @@ export function ToolMonogram({ tool, size = 24 }: { tool: ScannerName; size?: nu
   );
 }
 
-export function ToolChip({ tool }: { tool: ScannerName }) {
-  const t = TOOL[tool];
-  if (!t) return null;
+export function ToolChip({ tool }: { tool: ScannerName | string }) {
+  const t = TOOL[tool as ScannerName];
+  if (!t) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/20 px-2 py-0.5 text-xs font-bold text-indigo-300">
+        <Shield size={12} />
+        {toolLabel(tool)}
+      </span>
+    );
+  }
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-md border ${t.border} ${t.bg} px-2 py-0.5 text-xs font-bold ${t.text}`}>
       {t.icon}

@@ -16,8 +16,13 @@ import sys
 from typing import Optional
 from pydantic import BaseModel, Field
 
-_repo_root = Path(__file__).resolve().parents[2]
+_here = Path(__file__).resolve()
+# parents[2] is the repo root for a host checkout (src/backend/environment.py);
+# inside the container the backend is mounted at /app, so clamp to the lowest
+# available ancestor instead of raising IndexError.
+_repo_root = _here.parents[min(2, len(_here.parents) - 1)]
 _extra_bins = [
+    str(_here.parent / ".venv" / "bin"),
     str(_repo_root / ".venv" / "bin"),
     str(_repo_root / ".venv-backend" / "bin"),
     str(_repo_root / "src" / "backend" / ".venv" / "bin"),

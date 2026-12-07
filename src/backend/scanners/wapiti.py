@@ -31,18 +31,23 @@ async def _run_real_scan(
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         output_file = os.path.join(tmp_dir, "wapiti_results.json")
+        max_scan_sec = "45" if profile == "recon" else ("90" if profile == "web" else ("180" if profile == "full" else "420"))
+        scan_timeout = 60.0 if profile == "recon" else (120.0 if profile == "web" else (210.0 if profile == "full" else 480.0))
+
         wapiti_args = [
             "-u", target_url,
             "-f", "json",
             "-o", output_file,
             "-m", "http_headers,csp,xss,sql,exec,file,ssrf,redirect,cookieflags",
-            "--max-scan-time", "40",
+            "--max-scan-time", max_scan_sec,
+            "--max-links-per-page", "40",
+            "--max-files-per-dir", "30",
             "--flush-session",
         ]
-        command = wrapper.build_execution_command(wapiti_args)
+        command = wrapper.build_execution_command(wapiti_args, mount_dir=tmp_dir)
 
         if log_cb:
-            log_cb(f"Executing: {' '.join(command)}")
+            log_cb(f"Executing: {' '.join(command)} (profile: {profile}, timeout: {scan_timeout}s)")
 
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -63,14 +68,17 @@ async def _run_real_scan(
 
             reader_task = asyncio.create_task(read_stream())
             try:
-                await asyncio.wait_for(proc.wait(), timeout=50.0)
+                await asyncio.wait_for(proc.wait(), timeout=scan_timeout)
             except asyncio.TimeoutError:
                 try:
                     proc.terminate()
+                    await asyncio.sleep(1)
+                    if proc.returncode is None:
+                        proc.kill()
                 except Exception:
                     pass
                 if log_cb:
-                    log_cb("Wapiti scan reached max scan time. Collecting parsed results.")
+                    log_cb(f"Wapiti scan reached max scan time ({scan_timeout}s). Collecting parsed results.")
             finally:
                 if not reader_task.done():
                     try:

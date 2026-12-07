@@ -55,37 +55,40 @@ async def _run_real_scan(
 ) -> list[ScannerFinding]:
     """Invoke the real ZAP baseline scan if installed. Streams output in real time."""
     normalized_target = _normalize_target(target)
-    # Profile-tuned spider duration and execution timeout
+    # Profile-tuned spider duration and execution timeout (strictly below JobManager coro_timeout)
     if profile == "recon":
         spider_minutes = "1"
-        scan_timeout = timeout or 45
+        scan_timeout = timeout or 70
     elif profile == "full":
-        spider_minutes = "3"
-        scan_timeout = timeout or 120
+        spider_minutes = "2"
+        scan_timeout = timeout or 240
     elif profile == "unlimited":
-        # Unlimited mode: extensive spider, no artificial timeout
-        spider_minutes = "10"
-        scan_timeout = timeout  # None -> runs until completion
+        # Unlimited mode: deep spider with bounded ceiling < 600s coro_timeout
+        spider_minutes = "3"
+        scan_timeout = timeout or 420
     else:  # "web" (default)
         spider_minutes = "1"
-        scan_timeout = timeout or 60
+        scan_timeout = timeout or 135
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         report_filename = f"zap_report_{uuid4().hex[:8]}.json"
         tmp_report_path = os.path.join(tmp_dir, report_filename)
         wrk_report_path = os.path.join("/zap/wrk", report_filename)
 
-        # ZAP container writes -J relative to /zap/wrk if available
+        # ZAP container writes -J relative to /zap/wrk if available or when containerized
         if os.path.isdir("/zap"):
             try:
                 os.makedirs("/zap/wrk", exist_ok=True)
             except Exception:
                 pass
             zap_args = ["-t", normalized_target, "-J", report_filename, "-m", spider_minutes, "-I"]
+            command = wrapper.build_execution_command(zap_args)
+        elif wrapper.uses_container():
+            zap_args = ["-t", normalized_target, "-J", report_filename, "-m", spider_minutes, "-I"]
+            command = wrapper.build_execution_command(zap_args, mount_dir=f"{tmp_dir}:/zap/wrk:rw")
         else:
             zap_args = ["-t", normalized_target, "-J", tmp_report_path, "-m", spider_minutes, "-I"]
-
-        command = wrapper.build_execution_command(zap_args)
+            command = wrapper.build_execution_command(zap_args)
 
         timeout_label = f"{scan_timeout}s" if scan_timeout is not None else "UNLIMITED (no timeout)"
         if log_cb:

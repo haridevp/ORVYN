@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import tempfile
+import urllib.parse
 from typing import Callable, Optional
 
 from references import enrich_reference
@@ -31,6 +32,18 @@ def _normalize_item(item: dict, target: str) -> ScannerFinding:
     )
 
 
+def _parse_nikto_target(target: str) -> tuple[str, Optional[int], bool]:
+    cleaned = target.strip()
+    is_ssl = cleaned.startswith("https://")
+    parse_input = cleaned if cleaned.startswith(("http://", "https://")) else f"http://{cleaned}"
+    parsed = urllib.parse.urlparse(parse_input)
+    host = parsed.hostname or cleaned.split("/")[0].split(":")[0]
+    port = parsed.port
+    if port in (443, 8443):
+        is_ssl = True
+    return host, port, is_ssl
+
+
 async def _run_real_scan(
     target: str,
     wrapper: ScannerWrapper,
@@ -42,21 +55,21 @@ async def _run_real_scan(
     finding_cb: Optional[Callable[[ScannerFinding], None]] = None,
 ) -> list[ScannerFinding]:
     """Invoke the real `nikto` binary if installed. Streams verbose output in real time."""
-    clean_host = target.replace("http://", "").replace("https://", "").split("/")[0].split(":")[0]
+    clean_host, target_port, is_ssl = _parse_nikto_target(target)
 
-    # Profile-tuned timing
+    # Profile-tuned timing (unlimited still bounds infinite wildcard crawls safely)
     if profile == "recon":
         tuning = "12b"
         max_time = "30s"
-        scan_timeout = timeout or 40
+        scan_timeout = timeout or 45
     elif profile == "full":
-        tuning = "123b"
+        tuning = "1234b"
         max_time = "180s"
         scan_timeout = timeout or 200
     elif profile == "unlimited":
-        tuning = "123b"
-        max_time = None
-        scan_timeout = timeout  # None -> runs until completion
+        tuning = "123456789abc"
+        max_time = "480s"
+        scan_timeout = timeout or 540
     else:  # "web" (default)
         tuning = "123b"
         max_time = "90s"
@@ -71,12 +84,14 @@ async def _run_real_scan(
             "-output", output_file,
             "-Tuning", tuning,
         ]
-        if target.startswith("https://") or ":443" in target:
+        if target_port:
+            nikto_args.extend(["-p", str(target_port)])
+        if is_ssl:
             nikto_args.append("-ssl")
         if max_time:
             nikto_args.extend(["-maxtime", max_time])
 
-        command = wrapper.build_execution_command(nikto_args)
+        command = wrapper.build_execution_command(nikto_args, mount_dir=tmp_dir)
 
         timeout_label = f"{scan_timeout}s" if scan_timeout is not None else "UNLIMITED (no timeout)"
         if log_cb:

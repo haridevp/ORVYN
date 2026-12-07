@@ -125,7 +125,11 @@ class ScanStatusResponse(BaseModel):
     live_findings: list[ScannerFinding] = Field(default_factory=list)
     findings_count: int = 0
     correlated_count: int = 0
+    before_fp_count: int = 0
+    after_fp_count: int = 0
+    filtered_false_positives_count: int = 0
     duplicate_groups: int = 0
+    mcp_executions: list[dict] = Field(default_factory=list)
     severity_distribution: SeverityDistribution = Field(default_factory=SeverityDistribution)
     in_scope: list[str] = Field(default_factory=list)
     out_of_scope: list[str] = Field(default_factory=list)
@@ -142,7 +146,9 @@ class CorrelatedFinding(BaseModel):
     vulnerability: str
     severity: Severity
     confidence: int = Field(..., ge=0, le=100)
-    contributing_tools: list[ScannerName]
+    contributing_tools: list[ScannerName | str]
+    canonical_signature: Optional[str] = None
+    fp_filter_reason: Optional[str] = None
     conflicting_severity: bool
     description: str
     evidence: list[str]
@@ -175,8 +181,14 @@ class ScanResultsResponse(BaseModel):
     rag_comparison_summary: Optional[dict] = None
     raw_findings: list[ScannerFinding]
     correlated_findings: list[CorrelatedFinding]
+    pre_filter_findings: list[CorrelatedFinding] = Field(default_factory=list)
+    filtered_false_positives: list[CorrelatedFinding] = Field(default_factory=list)
     severity_distribution: SeverityDistribution
+    before_severity_distribution: Optional[SeverityDistribution] = None
+    after_severity_distribution: Optional[SeverityDistribution] = None
     duplicate_groups: int
+    mcp_executions: list[dict] = Field(default_factory=list)
+    lifecycle_summary: Optional[dict] = None
     in_scope: list[str] = Field(default_factory=list)
     out_of_scope: list[str] = Field(default_factory=list)
     logs: list[str] = Field(default_factory=list)

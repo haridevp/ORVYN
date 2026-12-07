@@ -145,9 +145,9 @@ def test_api_scans_history_and_deletion():
     assert del_resp.json()["status"] == "deleted"
 
 
-def test_all_30_templates_have_5_to_9_distinct_tools():
+def test_all_templates_have_5_to_9_distinct_tools():
     templates = template_registry.list_templates()
-    assert len(templates) == 30, f"Expected 30 templates, got {len(templates)}"
+    assert len(templates) >= 38, f"Expected at least 38 templates, got {len(templates)}"
 
     for tmpl in templates:
         assert len(tmpl.scanners) >= 5, (
@@ -156,6 +156,7 @@ def test_all_30_templates_have_5_to_9_distinct_tools():
         )
         assert len(tmpl.scanners) <= 9
         assert len(tmpl.tool_chain) >= 5
+        assert len(tmpl.mcp_tools) >= 2
         # Ensure no duplicates within a template's tool list
         tool_names = [s.value if hasattr(s, "value") else str(s) for s in tmpl.scanners]
         assert len(tool_names) == len(set(tool_names)), (

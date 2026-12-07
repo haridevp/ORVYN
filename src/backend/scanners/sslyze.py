@@ -28,23 +28,48 @@ async def _run_real_scan(
     log_cb: Optional[Callable[[str], None]] = None,
     finding_cb: Optional[Callable[[ScannerFinding], None]] = None,
 ) -> list[ScannerFinding]:
+    cleaned = target.strip()
     clean_host = _clean_host(target)
+    tls_port = 443
+    if cleaned.startswith("https://"):
+        parsed = urllib.parse.urlparse(cleaned)
+        tls_port = parsed.port or 443
+    elif cleaned.startswith("http://"):
+        parsed = urllib.parse.urlparse(cleaned)
+        if parsed.port and parsed.port not in (443, 8443):
+            if log_cb:
+                log_cb(f"Target uses plain HTTP on port {parsed.port}; skipping TLS probe on :443 unless HTTPS is specified.")
+            return []
+
     command = wrapper.build_execution_command([
         "--json_out=-",
-        f"{clean_host}:443",
+        f"{clean_host}:{tls_port}",
     ])
 
+    scan_timeout = 35.0 if profile in ("recon", "web") else (60.0 if profile == "full" else 120.0)
     if log_cb:
-        log_cb(f"Executing: {' '.join(command)}")
+        log_cb(f"Executing: {' '.join(command)} (timeout: {scan_timeout}s)")
 
+    output_text = ""
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             *command,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=scan_timeout)
         output_text = stdout.decode("utf-8", errors="replace")
+    except asyncio.TimeoutError:
+        if proc is not None:
+            try:
+                proc.kill()
+                await proc.wait()
+            except Exception:
+                pass
+        if log_cb:
+            log_cb(f"SSLyze scan timed out after {scan_timeout}s.")
+        return []
     except Exception as exc:
         if log_cb:
             log_cb(f"SSLyze error: {exc}")

@@ -422,3 +422,65 @@ def get_scan_template(template_id: str):
     return tmpl
 
 
+# ---------------------------------------------------------------------------
+# Phase 5 - Historical Scan Memory (Longitudinal Lifecycle & Retest APIs)
+# ---------------------------------------------------------------------------
+
+
+class RetestVerifyRequest(BaseModel):
+    target: str
+    fingerprint: str
+    retest_observed: bool = False
+    scan_id: str | None = None
+
+
+def _load_hsm():
+    from rag_triage import load_security_rag_modules
+
+    mods = load_security_rag_modules()
+    mods["models_db"].init_db()
+    return mods["models_db"].SessionLocal(), mods["memory_service"].MemoryService
+
+
+@app.get("/memory/timeline")
+def get_memory_timeline(target: str):
+    """Return chronological scan timeline and lifecycle state transitions for a target."""
+    db, MemoryService = _load_hsm()
+    try:
+        ms = MemoryService(db)
+        return [item.model_dump() for item in ms.get_timeline(target)]
+    finally:
+        db.close()
+
+
+@app.get("/memory/diff")
+def get_memory_diff(target: str):
+    """Return longitudinal lifecycle diff (New, Persistent, Not Observed, Resolved, Recurring) across last two scans."""
+    db, MemoryService = _load_hsm()
+    try:
+        ms = MemoryService(db)
+        report = ms.diff_last_two_scans(target)
+        return report.model_dump()
+    except ValueError as err:
+        raise HTTPException(status_code=404, detail=str(err))
+    finally:
+        db.close()
+
+
+@app.post("/memory/verify")
+def verify_remediated_finding(req: RetestVerifyRequest):
+    """Confirm or reopen a finding via targeted post-remediation retest."""
+    db, MemoryService = _load_hsm()
+    try:
+        ms = MemoryService(db)
+        new_status = ms.verify_resolved(
+            req.target, req.fingerprint, req.retest_observed, scan_id=req.scan_id
+        )
+        return {"target": req.target, "fingerprint": req.fingerprint, "status": new_status}
+    except ValueError as err:
+        raise HTTPException(status_code=404, detail=str(err))
+    finally:
+        db.close()
+
+
+

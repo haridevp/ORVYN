@@ -5,7 +5,7 @@ export type OverallStatus = "queued" | "running" | "completed" | "error" | "canc
 
 export interface ScannerFinding {
   id: string;
-  tool: ScannerName;
+  tool: ScannerName | string;
   target: string;
   vulnerability: string;
   severity: Severity;
@@ -73,6 +73,8 @@ export interface LLMDecision {
 
 export interface RAGKnowledgeMatch {
   vulnerability: string;
+  target?: string;
+  original_severity?: string;
   verdict: string;
   validated_severity: string;
   confidence: number;
@@ -80,15 +82,53 @@ export interface RAGKnowledgeMatch {
   cwe_citations?: string[];
   owasp_citations?: string[];
   reasoning?: string;
+  filtered_as_fp?: boolean;
+}
+
+export interface SeverityDeltaChange {
+  vulnerability: string;
+  target?: string;
+  action: "removed_false_positive" | "recalibrated_severity" | string;
+  original_severity: string;
+  validated_severity: string;
+  verdict: string;
+  reason?: string;
 }
 
 export interface RAGComparisonSummary {
   total_validated: number;
+  before_fp_count?: number;
+  after_fp_count?: number;
+  filtered_false_positives_count?: number;
+  fp_reduction_pct?: number;
+  before_severity_distribution?: SeverityDistribution;
+  after_severity_distribution?: SeverityDistribution;
+  severity_changes?: SeverityDeltaChange[];
   confirmed_count: number;
   suspected_count: number;
   informational_count: number;
+  false_positive_count?: number;
+  abstention_count?: number;
   citations_count: number;
   knowledge_base_matches?: RAGKnowledgeMatch[];
+}
+
+export interface MCPExecutionRecord {
+  tool: string;
+  template_id?: string;
+  status: string;
+  findings_count: number;
+  duration_sec?: number;
+  execution_mode?: string;
+  detail?: string;
+}
+
+export interface LifecycleSummary {
+  new: number;
+  persistent: number;
+  not_observed: number;
+  resolved: number;
+  recurring: number;
 }
 
 export interface ScanStatusResponse {
@@ -108,7 +148,11 @@ export interface ScanStatusResponse {
   live_findings?: ScannerFinding[];
   findings_count?: number;
   correlated_count?: number;
+  before_fp_count?: number;
+  after_fp_count?: number;
+  filtered_false_positives_count?: number;
   duplicate_groups?: number;
+  mcp_executions?: MCPExecutionRecord[];
   severity_distribution?: SeverityDistribution;
   in_scope?: string[];
   out_of_scope?: string[];
@@ -123,7 +167,9 @@ export interface CorrelatedFinding {
   vulnerability: string;
   severity: Severity;
   confidence: number;
-  contributing_tools: ScannerName[];
+  contributing_tools: (ScannerName | string)[];
+  canonical_signature?: string | null;
+  fp_filter_reason?: string | null;
   conflicting_severity: boolean;
   description: string;
   evidence: string[];
@@ -134,7 +180,7 @@ export interface CorrelatedFinding {
   ai_validated_severity?: string | null;
   ai_confidence?: number | null;
   ai_status?: "pending" | "completed" | "unavailable" | "error" | null;
-  ai_verdict?: "CONFIRMED_VULNERABILITY" | "CONFIRMED" | "SUSPECTED_VULNERABILITY" | "SUSPECTED" | "FALSE_POSITIVE" | "INFORMATIONAL_FINDING" | "INFORMATIONAL" | string | null;
+  ai_verdict?: "CONFIRMED_VULNERABILITY" | "CONFIRMED" | "SUSPECTED_VULNERABILITY" | "SUSPECTED" | "FALSE_POSITIVE" | "INFORMATIONAL_FINDING" | "INFORMATIONAL" | "INSUFFICIENT_EVIDENCE" | string | null;
   ai_judge_reasoning?: string | null;
   ai_cve_citations?: string[];
   ai_cwe_citations?: string[];
@@ -162,8 +208,14 @@ export interface ScanResultsResponse {
   rag_comparison_summary?: RAGComparisonSummary | null;
   raw_findings: ScannerFinding[];
   correlated_findings: CorrelatedFinding[];
+  pre_filter_findings?: CorrelatedFinding[];
+  filtered_false_positives?: CorrelatedFinding[];
   severity_distribution: SeverityDistribution;
+  before_severity_distribution?: SeverityDistribution | null;
+  after_severity_distribution?: SeverityDistribution | null;
   duplicate_groups: number;
+  mcp_executions?: MCPExecutionRecord[];
+  lifecycle_summary?: LifecycleSummary | null;
   in_scope?: string[];
   out_of_scope?: string[];
   logs?: string[];

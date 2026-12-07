@@ -78,6 +78,23 @@ def mock_scanners_for_demo_targets(monkeypatch):
         monkeypatch.setattr(wrapper.__class__, "run", mock_run)
         monkeypatch.setattr(wrapper.__class__, "is_available", lambda self: True)
 
+    import ai_orchestrator
+    from schemas import TemplateSelectionResult
+    from templates.registry import template_registry
+
+    async def mock_select(target, technologies, open_ports=None, server_banner=None, timeout_sec=15.0):
+        tmpl = template_registry.recommend_template_for_tech(technologies, open_ports)
+        return TemplateSelectionResult(
+            selected_template_id=tmpl.id,
+            template_name=tmpl.name,
+            confidence=85,
+            reasoning="Fast deterministic mock orchestrator for concurrency unit tests",
+            recommended_nuclei_tags=tmpl.nuclei_tags,
+            is_llm_decided=False,
+        )
+
+    monkeypatch.setattr(ai_orchestrator, "select_template_with_llm", mock_select)
+
 
 
 def _start_and_wait(target: str, scanners: list[str], timeout: float = 5.0) -> dict:
@@ -93,6 +110,7 @@ def _start_and_wait(target: str, scanners: list[str], timeout: float = 5.0) -> d
             break
         time.sleep(0.05)
     assert status_payload["overall_status"] == "completed", status_payload
+    assert status_payload.get("current_phase") == "completed", status_payload
     return status_payload
 
 

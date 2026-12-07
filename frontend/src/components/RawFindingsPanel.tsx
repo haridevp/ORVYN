@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 
 export function RawFindingsPanel({ findings }: { findings: ScannerFinding[] }) {
   const tools = Array.from(new Set(findings.map((f) => f.tool)));
-  const [active, setActive] = useState<ScannerName | "all">("all");
+  const [active, setActive] = useState<ScannerName | string>("all");
 
   const visible = active === "all" ? findings : findings.filter((f) => f.tool === active);
 

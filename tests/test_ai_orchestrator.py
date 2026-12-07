@@ -13,18 +13,19 @@ from templates.definitions import BUILTIN_TEMPLATES
 from templates.registry import template_registry
 
 
-def test_template_catalog_has_30_templates():
+def test_template_catalog_expanded_beyond_30():
     templates = template_registry.list_templates()
-    assert len(templates) == 30
-    assert len(BUILTIN_TEMPLATES) == 30
+    assert len(templates) == 38
+    assert len(BUILTIN_TEMPLATES) == 38
 
     categories = template_registry.list_categories()
-    assert len(categories) >= 5
+    assert len(categories) >= 6
     assert "CMS & Frameworks" in categories
     assert "API & Cloud" in categories
     assert "OWASP Injections" in categories
     assert "Infrastructure" in categories
     assert "Recon & Supply Chain" in categories
+    assert "SPA & Modern Web" in categories
 
 
 @pytest.mark.anyio

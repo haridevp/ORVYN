@@ -34,35 +34,49 @@ async def _run_real_scan(
     clean_host = _clean_host(target)
 
     # Fast non-destructive parameter and injection heuristic check
+    crawl_depth = "1" if profile == "recon" else ("2" if profile in ("web", "full") else "3")
+    level = "1" if profile in ("recon", "web") else "2"
     sqlmap_args = [
         "-u", target_url,
         "--batch",
         "--random-agent",
-        "--level=1",
+        f"--level={level}",
         "--risk=1",
         "--smart",
         "--technique=BEUSTQ",
         "--threads=2",
         "--timeout=15",
+        "--forms",
+        f"--crawl={crawl_depth}",
+        "--crawl-exclude=(logout|signout|logoff|exit)",
     ]
 
-    if profile in ("full", "unlimited"):
-        sqlmap_args.extend(["--forms", "--crawl=2"])
-
     command = wrapper.build_execution_command(sqlmap_args)
+    timeout_sec = 45.0 if profile == "recon" else (90.0 if profile == "web" else (180.0 if profile == "full" else 360.0))
 
     if log_cb:
-        log_cb(f"Executing: {' '.join(command)}")
+        log_cb(f"Executing: {' '.join(command)} (profile: {profile}, timeout: {timeout_sec}s)")
 
+    output_text = ""
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             *command,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
-        timeout_sec = 60.0 if profile != "unlimited" else 300.0
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_sec)
         output_text = stdout.decode("utf-8", errors="replace")
+    except asyncio.TimeoutError:
+        if log_cb:
+            log_cb(f"SQLMap reached timeout ({timeout_sec}s); parsing partial output.")
+        if proc is not None:
+            try:
+                proc.kill()
+                stdout, _ = await proc.communicate()
+                output_text = stdout.decode("utf-8", errors="replace") if stdout else ""
+            except Exception:
+                output_text = ""
     except Exception as exc:
         if log_cb:
             log_cb(f"SQLMap execution error: {exc}")
@@ -80,7 +94,7 @@ async def _run_real_scan(
             confidence=95,
             description="SQLMap confirmed backend database injection flaw on parameters.",
             evidence=output_text[:300].strip(),
-            reference="CWE-89 / OWASP A03:2025 - Injection",
+            reference="CWE-89 / OWASP A05:2025 - Injection",
         )
         enrich_reference(f)
         findings.append(f)
@@ -95,7 +109,7 @@ async def _run_real_scan(
             confidence=80,
             description="Dynamic parameters trigger database error responses under heuristic payloads.",
             evidence=output_text[:200].strip(),
-            reference="CWE-89 / OWASP A03:2025 - Injection",
+            reference="CWE-89 / OWASP A05:2025 - Injection",
         )
         enrich_reference(f)
         findings.append(f)

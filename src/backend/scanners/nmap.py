@@ -21,6 +21,14 @@ def _clean_host(target: str) -> str:
     return cleaned.split("/")[0].split(":")[0]
 
 
+def _extract_target_port(target: str) -> Optional[int]:
+    cleaned = target.strip()
+    if not cleaned.startswith(("http://", "https://")):
+        cleaned = f"http://{cleaned}"
+    parsed = urllib.parse.urlparse(cleaned)
+    return parsed.port
+
+
 async def _run_real_scan(
     target: str,
     wrapper: ScannerWrapper,
@@ -31,22 +39,39 @@ async def _run_real_scan(
     finding_cb: Optional[Callable[[ScannerFinding], None]] = None,
 ) -> list[ScannerFinding]:
     clean_host = _clean_host(target)
+    explicit_port = _extract_target_port(target)
 
-    # Broad port coverage for penetration testing
-    ports = "21,22,23,25,53,80,110,139,143,443,445,993,995,1433,1521,3306,3389,5432,5900,6379,8000,8080,8443,8888,9200,27017" if profile in ("full", "unlimited") else "21,22,25,80,443,3306,8080,8443"
-    
+    # Broad port coverage for bare hosts/IPs; scope tightly to explicit URL port when given
+    if explicit_port is not None:
+        ports = str(explicit_port)
+    else:
+        base_ports = (
+            ["21", "22", "23", "25", "53", "80", "110", "139", "143", "443", "445", "993", "995",
+             "1433", "1521", "3000", "3306", "3389", "5000", "5432", "5900", "6379", "8000",
+             "8080", "8081", "8082", "8090", "8443", "8888", "9000", "9090", "9200", "27017"]
+            if profile in ("full", "unlimited")
+            else ["21", "22", "25", "80", "443", "3000", "3306", "8000", "8080", "8081", "8082", "8443"]
+        )
+        ports = ",".join(base_ports)
+
+    host_timeout = "45s" if profile == "recon" else ("90s" if profile == "web" else ("180s" if profile == "full" else "360s"))
+    scan_timeout = 75.0 if profile == "recon" else (150.0 if profile == "web" else (240.0 if profile == "full" else 420.0))
+
     nmap_args = [
         "-sV",
         "-Pn",
         "-T4",
-        "--script=vulners,vuln,http-headers,http-methods,ssh2-enum-algos,ssl-enum-ciphers",
+        "--open",
+        "--host-timeout", host_timeout,
+        "--script=vulners,http-headers,http-methods,ssh2-enum-algos,ssl-enum-ciphers",
+        "--script-args", "mincvss=5.0",
         "-p", ports,
         clean_host,
     ]
     command = wrapper.build_execution_command(nmap_args)
 
     if log_cb:
-        log_cb(f"Executing: {' '.join(command)}")
+        log_cb(f"Executing: {' '.join(command)} (profile: {profile}, timeout: {scan_timeout}s)")
 
     output_text = ""
     try:
@@ -55,7 +80,7 @@ async def _run_real_scan(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=240.0)
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=scan_timeout)
         output_text = stdout.decode("utf-8", errors="replace")
     except asyncio.TimeoutError:
         if log_cb:
@@ -71,21 +96,31 @@ async def _run_real_scan(
             log_cb(f"Nmap execution error: {exc}")
         return []
 
-    return parse_nmap_output(output_text, target, finding_cb=finding_cb)
+    return parse_nmap_output(
+        output_text,
+        target,
+        finding_cb=finding_cb,
+        cve_only=True,
+        min_cvss=5.0,
+        max_vulners_per_port=10,
+    )
 
 
 def parse_nmap_output(
     output_text: str,
     target: str,
     finding_cb: Optional[Callable[[ScannerFinding], None]] = None,
+    cve_only: bool = False,
+    min_cvss: float = 0.0,
+    max_vulners_per_port: Optional[int] = None,
 ) -> list[ScannerFinding]:
     clean_host = _clean_host(target)
     findings: list[ScannerFinding] = []
     seen_ids = set()
 
-    # Regex patterns
+    # Regex patterns (match ONLY open / open|filtered ports; never report closed/filtered ports)
     vuln_pattern = re.compile(r"^[|_][_\s\t]*([A-Za-z0-9\-_:]+)\s+([\d\.]+)\s+(https?://\S+)(.*)")
-    port_pattern = re.compile(r"^(\d+)/(tcp|udp)\s+(\w+)\s+(\S+)\s*(.*)")
+    port_pattern = re.compile(r"^(\d+)/(tcp|udp)\s+(open(?:\|filtered)?)\s+(\S+)\s*(.*)")
     script_header_pattern = re.compile(r"^\|[_\s]([a-zA-Z0-9\-_]+):\s*(.*)")
 
     current_port = None
@@ -124,14 +159,23 @@ def parse_nmap_output(
                     finding_cb(finding)
             continue
 
-        # 2. Detect Vulners discrete CVE / exploit records
+        # 2. Detect Vulners discrete CVE / advisory records
         v_match = vuln_pattern.match(raw_line)
         if v_match:
             vuln_id, cvss_str, url, rest = v_match.groups()
+            if cve_only and not vuln_id.upper().startswith("CVE-"):
+                continue
             try:
                 cvss = float(cvss_str)
             except ValueError:
                 cvss = 5.0
+            if min_cvss > 0.0 and cvss < min_cvss:
+                continue
+
+            if max_vulners_per_port is not None:
+                port_cve_count = sum(1 for k in seen_ids if k.endswith(f"_{current_port}") and not k.startswith("open-port-"))
+                if port_cve_count >= max_vulners_per_port:
+                    continue
             
             is_exploit = "*EXPLOIT*" in rest
             sev = (

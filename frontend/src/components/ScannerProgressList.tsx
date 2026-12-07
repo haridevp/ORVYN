@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ScannerProgress, ScannerFinding, LLMDecision, RAGComparisonSummary } from "../types";
+import type { ScannerProgress, ScannerFinding, LLMDecision, RAGComparisonSummary, MCPExecutionRecord } from "../types";
 import { RunStateBadge, SeverityBadge } from "./Badge";
 import { ToolMonogram, toolLabel } from "./ToolBadge";
 import { motion, AnimatePresence } from "framer-motion";
@@ -41,6 +41,7 @@ interface ScannerProgressListProps {
   currentPhase?: string | null;
   llmDecision?: LLMDecision | null;
   ragComparison?: RAGComparisonSummary | null;
+  mcpExecutions?: MCPExecutionRecord[];
   liveFindings?: ScannerFinding[];
   allLogs?: string[];
   target?: string;
@@ -126,6 +127,7 @@ export function ScannerProgressList({
   currentPhase = "initial_scanning",
   llmDecision,
   ragComparison,
+  mcpExecutions = [],
   liveFindings = [],
   allLogs = [],
   target,
@@ -540,24 +542,52 @@ export function ScannerProgressList({
                 className="p-4 space-y-3 text-xs"
               >
                 {/* Stats row */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                  <div className="rounded-lg bg-[#09100c] border border-emerald-500/20 p-2">
-                    <span className="text-[10px] text-neutral-500 block uppercase">Validated</span>
-                    <span className="text-base font-bold text-white font-mono">{ragComparison.total_validated}</span>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+                  <div className="rounded-lg bg-[#09100c] border border-neutral-700/40 p-2">
+                    <span className="text-[10px] text-neutral-400 block uppercase">Before FP Filter</span>
+                    <span className="text-base font-bold text-white font-mono">
+                      {ragComparison.before_fp_count ?? ragComparison.total_validated}
+                    </span>
                   </div>
                   <div className="rounded-lg bg-[#09100c] border border-emerald-500/20 p-2">
-                    <span className="text-[10px] text-emerald-400 block uppercase">Confirmed Genuine</span>
-                    <span className="text-base font-bold text-emerald-300 font-mono">{ragComparison.confirmed_count}</span>
+                    <span className="text-[10px] text-emerald-400 block uppercase">After FP Filter</span>
+                    <span className="text-base font-bold text-emerald-300 font-mono">
+                      {ragComparison.after_fp_count ?? (ragComparison.total_validated - (ragComparison.filtered_false_positives_count ?? 0))}
+                    </span>
+                  </div>
+                  <div className="rounded-lg bg-[#09100c] border border-rose-500/20 p-2">
+                    <span className="text-[10px] text-rose-400 block uppercase">FPs Filtered</span>
+                    <span className="text-base font-bold text-rose-300 font-mono">
+                      -{ragComparison.filtered_false_positives_count ?? ragComparison.false_positive_count ?? 0}
+                    </span>
                   </div>
                   <div className="rounded-lg bg-[#09100c] border border-blue-500/20 p-2">
-                    <span className="text-[10px] text-blue-400 block uppercase">Informational</span>
-                    <span className="text-base font-bold text-blue-300 font-mono">{ragComparison.informational_count}</span>
+                    <span className="text-[10px] text-blue-400 block uppercase">Confirmed</span>
+                    <span className="text-base font-bold text-blue-300 font-mono">{ragComparison.confirmed_count}</span>
                   </div>
                   <div className="rounded-lg bg-[#09100c] border border-purple-500/20 p-2">
-                    <span className="text-[10px] text-purple-400 block uppercase">Authoritative Citations</span>
+                    <span className="text-[10px] text-purple-400 block uppercase">Citations</span>
                     <span className="text-base font-bold text-purple-300 font-mono">{ragComparison.citations_count}</span>
                   </div>
                 </div>
+
+                {mcpExecutions && mcpExecutions.length > 0 && (
+                  <div className="rounded-lg bg-[#0a1014] border border-indigo-500/25 p-2.5 space-y-1.5">
+                    <span className="text-[10px] font-semibold text-indigo-300 uppercase tracking-wider block">
+                      Phase 3 HexStrike MCP Active Probes ({mcpExecutions.length})
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {mcpExecutions.map((m, idx) => (
+                        <span
+                          key={idx}
+                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/25 text-indigo-200"
+                        >
+                          {m.tool.replace(/^hexstrike_/, "")}: {m.findings_count} findings ({m.duration_sec ?? 0}s)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Knowledge Base Matches List */}
                 {ragComparison.knowledge_base_matches && ragComparison.knowledge_base_matches.length > 0 && (

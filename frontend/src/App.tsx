@@ -718,11 +718,17 @@ export default function App() {
             />
           )}
 
-          {/* VIEW 2: ISSUES & RAG VERDICTS (Matching Strix AI Screenshot 2) */}
+          {/* VIEW 2: ISSUES & RAG VERDICTS */}
           {activeTab === "issues" && (
             <IssuesView
               findings={correlatedFindings}
               distribution={distribution}
+              preFilterFindings={results?.pre_filter_findings || correlatedFindings}
+              filteredFalsePositives={results?.filtered_false_positives || []}
+              beforeDistribution={results?.before_severity_distribution || distribution}
+              afterDistribution={results?.after_severity_distribution || distribution}
+              ragComparison={results?.rag_comparison_summary || status?.rag_comparison_summary}
+              lifecycleSummary={results?.lifecycle_summary}
               onNewPentest={() => setActiveTab("pentests")}
             />
           )}
@@ -761,7 +767,7 @@ export default function App() {
                   <div className="flex items-center gap-2 text-[11px] text-neutral-400 font-mono">
                     <span className="flex items-center gap-1 text-emerald-400">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                      72 MCP Tools Active
+                      77 MCP Tools Active
                     </span>
                     <span>•</span>
                     <span>Docker Container Mode</span>
@@ -800,10 +806,10 @@ export default function App() {
                     onChange={(e) => setQuickProfile(e.target.value)}
                     className="rounded-lg border border-neutral-700/80 bg-neutral-900 px-3 py-2 text-xs text-neutral-200 focus:border-neutral-400 focus:outline-none font-mono cursor-pointer"
                   >
-                    <option value="recon">Recon Profile (~20s quick)</option>
-                    <option value="web">Web App Profile (~45-60s)</option>
-                    <option value="full">Comprehensive Full (~2m)</option>
-                    <option value="deep">Deep Multi-Tool Audit (~5m)</option>
+                    <option value="recon">Recon Profile (~90s cap)</option>
+                    <option value="web">Web App Profile (~180s cap)</option>
+                    <option value="full">Comprehensive Full (~360s cap)</option>
+                    <option value="unlimited">Unlimited Depth (Loop-Safe)</option>
                   </select>
 
                   <button
@@ -867,7 +873,8 @@ export default function App() {
                 overallStatus={status?.overall_status || "idle"}
                 currentPhase={status?.current_phase || "initial_scanning"}
                 llmDecision={status?.llm_decision}
-                ragComparison={status?.rag_comparison_summary}
+                ragComparison={results?.rag_comparison_summary || status?.rag_comparison_summary}
+                mcpExecutions={results?.mcp_executions || status?.mcp_executions || []}
                 liveFindings={status?.live_findings || rawFindings}
                 allLogs={currentLogs}
                 target={currentTarget}
@@ -946,7 +953,8 @@ export default function App() {
                 elapsedSeconds={status?.elapsed_seconds ?? 0}
                 currentPhase={status?.current_phase || "initial_scanning"}
                 llmDecision={status?.llm_decision}
-                ragComparison={status?.rag_comparison_summary}
+                ragComparison={results?.rag_comparison_summary || status?.rag_comparison_summary}
+                mcpExecutions={results?.mcp_executions || status?.mcp_executions || []}
                 liveFindings={status?.live_findings || rawFindings}
                 allLogs={currentLogs}
                 target={currentTarget}

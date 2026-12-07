@@ -93,6 +93,69 @@ META_MCP_TOOLS: list[MCPToolDefinition] = [
             "required": ["target", "finding_title"],
         },
     ),
+    MCPToolDefinition(
+        name="hexstrike_http_header_csp_audit",
+        display_name="HexStrike HTTP Security Header & Method Probe",
+        category="Verification & False Positives",
+        description="Inspects live HTTP response headers (CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Server banner) and OPTIONS/TRACE methods.",
+        binary="httpx",
+        parameters={
+            "type": "object",
+            "properties": {"target": {"type": "string", "description": "Target URL"}},
+            "required": ["target"],
+        },
+    ),
+    MCPToolDefinition(
+        name="hexstrike_cors_origin_probe",
+        display_name="HexStrike CORS Misconfiguration Probe",
+        category="Verification & False Positives",
+        description="Sends untrusted Origin headers to detect arbitrary origin reflection or credentialed wildcard CORS policies.",
+        binary="httpx",
+        parameters={
+            "type": "object",
+            "properties": {"target": {"type": "string", "description": "Target URL"}},
+            "required": ["target"],
+        },
+    ),
+    MCPToolDefinition(
+        name="hexstrike_cookie_security_audit",
+        display_name="HexStrike Session Cookie Attribute Auditor",
+        category="Verification & False Positives",
+        description="Evaluates Set-Cookie headers across entry and login routes for missing HttpOnly, Secure, and SameSite protections.",
+        binary="httpx",
+        parameters={
+            "type": "object",
+            "properties": {"target": {"type": "string", "description": "Target URL"}},
+            "required": ["target"],
+        },
+    ),
+    MCPToolDefinition(
+        name="hexstrike_api_endpoint_verify",
+        display_name="HexStrike Template-Guided API & Exposure Verifier",
+        category="Verification & False Positives",
+        description="Actively verifies exposed admin consoles, OpenAPI/Swagger specs, GraphQL introspection, Actuator endpoints, and key leaks with SPA baseline filtering.",
+        binary="httpx",
+        parameters={
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "Target URL"},
+                "template_id": {"type": "string", "description": "Selected scan template identifier"},
+            },
+            "required": ["target"],
+        },
+    ),
+    MCPToolDefinition(
+        name="hexstrike_inline_reflection_probe",
+        display_name="HexStrike Safe Canary Reflection & SQL Error Probe",
+        category="Verification & False Positives",
+        description="Probes discovered query parameters with benign canary tokens and quotes to confirm unencoded HTML reflection or database error disclosure.",
+        binary="httpx",
+        parameters={
+            "type": "object",
+            "properties": {"target": {"type": "string", "description": "Target URL"}},
+            "required": ["target"],
+        },
+    ),
 ]
 
 ALL_HEXSTRIKE_MCP_TOOLS: list[MCPToolDefinition] = META_MCP_TOOLS + HEXSTRIKE_TOOLS_CATALOG
@@ -100,7 +163,7 @@ ALL_HEXSTRIKE_MCP_TOOLS: list[MCPToolDefinition] = META_MCP_TOOLS + HEXSTRIKE_TO
 
 @mcp_router.get("/tools", response_model=list[MCPToolDefinition])
 def list_mcp_tools() -> list[MCPToolDefinition]:
-    """List all available curated tools (68 tools + 4 orchestration tools) exposed by the HexStrike MCP server."""
+    """List all available curated tools (68 external tools + 9 orchestration/active verification tools) exposed by the HexStrike MCP server."""
     return ALL_HEXSTRIKE_MCP_TOOLS
 
 

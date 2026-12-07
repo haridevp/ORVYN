@@ -24,7 +24,7 @@ class TriageResult(BaseModel):
     status: str
     verdict: str = Field(
         default="CONFIRMED_VULNERABILITY",
-        description="Formal RAG Validator verdict: CONFIRMED_VULNERABILITY, SUSPECTED_VULNERABILITY, FALSE_POSITIVE, INFORMATIONAL_FINDING"
+        description="Formal RAG Validator verdict: CONFIRMED_VULNERABILITY, SUSPECTED_VULNERABILITY, FALSE_POSITIVE, INFORMATIONAL_FINDING, INSUFFICIENT_EVIDENCE"
     )
     judge_reasoning: str = Field(
         default="",
@@ -54,11 +54,14 @@ class ScanRunRecord(BaseModel):
     target: str
     scanner_tools_used: str
     findings: List[ScannerFinding]
+    confirmed_resolved_fingerprints: List[str] = Field(default_factory=list)
 
 class FindingSummary(BaseModel):
     vulnerability_title: str
     severity: str
     status: str
+    canonical_signature: Optional[str] = None
+    evidence_hash: Optional[str] = None
 
 class ScanSummary(BaseModel):
     scan_id: str
@@ -74,4 +77,6 @@ class DeltaReport(BaseModel):
     new_findings: List[ScannerFinding]
     persistent_findings: List[ScannerFinding]
     resolved_findings: List[ScannerFinding]
+    not_observed_findings: List[ScannerFinding] = Field(default_factory=list)
+    recurring_findings: List[ScannerFinding] = Field(default_factory=list)
     summary: Dict[str, int]

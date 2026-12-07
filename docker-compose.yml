@@ -37,6 +37,13 @@ services:
     build: ./frontend
     image: pentest-frontend:latest
     container_name: frontend_app
+    # The backend uses network_mode: "host", so it publishes no resolvable
+    # service name/DNS alias on the compose network. Reach it through the
+    # host gateway instead of 127.0.0.1, which is the container itself.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - BACKEND_URL=http://host.docker.internal:8000
     ports:
       - "5173:5173"
     volumes:

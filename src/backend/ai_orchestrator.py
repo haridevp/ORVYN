@@ -2,8 +2,8 @@
 
 Autonomous LLM-driven decision engine using local Qwen 2.5 (Ollama) to:
 1. Analyze initial reconnaissance findings (technologies, ports, banners).
-2. Select the optimal multi-tool vulnerability assessment template from the 30 available templates.
-3. Formulate targeted secondary attack chains and verify findings.
+2. Select the optimal multi-tool vulnerability assessment template from the expanded template catalog.
+3. Formulate targeted secondary attack chains and verify findings via MCP.
 """
 
 import json
@@ -37,7 +37,8 @@ Your job is to analyze initial reconnaissance data from a target perimeter and s
 
 Rules:
 1. Return strictly a raw JSON object with NO markdown formatting, NO backticks, and NO conversational filler.
-2. The JSON object must match this schema:
+2. Prefer specialized technology-matched templates (such as cms_wordpress_deep_audit for WordPress, spa_modern_js_audit for Angular/React/Node/Express SPAs, php_legacy_monolith_audit for PHP monoliths, java_servlet_tomcat_audit or framework_spring_boot_audit for Java/Spring/Tomcat, api_microservice_audit for REST/FastAPI/Swagger, graphql_schema_abuse_audit for GraphQL, cloud_kubernetes_metadata_audit for Kubernetes/etcd, and database_exposure_audit for DB ports) over generic templates whenever matching stack telemetry is observed.
+3. The JSON object must match this schema:
 {
   "selected_template_id": "<must be an exact ID from the available templates list>",
   "confidence": <integer between 50 and 100>,
@@ -57,7 +58,10 @@ async def select_template_with_llm(
     """Ask local LLM (Qwen 2.5) or cloud LLM to select the optimal audit template based on recon findings."""
     all_templates = template_registry.list_templates()
     templates_catalog = "\n".join(
-        [f"- ID: {t.id} | Name: {t.name} | Category: {t.category} | Focus: {', '.join(t.vulnerability_focus[:3])}" for t in all_templates]
+        [
+            f"- {t.id} ({t.name}) [tags: {', '.join(t.nuclei_tags[:4])}] | {', '.join(t.vulnerability_focus[:2])}"
+            for t in all_templates
+        ]
     )
 
     ports_str = ", ".join(map(str, open_ports)) if open_ports else "80, 443 (default HTTP/HTTPS)"
@@ -81,14 +85,20 @@ Select the optimal template to uncover maximum vulnerabilities on this target.""
     candidate_bases.extend([
         "http://localhost:11434/v1",
         "http://127.0.0.1:11434/v1",
-        "http://host.docker.internal:11434/v1",
-        "http://172.17.0.1:11434/v1",
     ])
+    if os.path.exists("/.dockerenv") or os.environ.get("IS_DOCKER") == "true":
+        candidate_bases.extend([
+            "http://host.docker.internal:11434/v1",
+            "http://172.17.0.1:11434/v1",
+        ])
 
-    per_url_timeout = min(timeout_sec, 3.0)
+    req_timeout = httpx.Timeout(max(timeout_sec, 25.0), connect=1.0)
     for base_url in candidate_bases:
         try:
-            async with httpx.AsyncClient(timeout=per_url_timeout) as client:
+            use_trust_env = not (
+                "localhost" in base_url or "127.0.0.1" in base_url or "::1" in base_url
+            )
+            async with httpx.AsyncClient(timeout=req_timeout, trust_env=use_trust_env) as client:
                 resp = await client.post(
                     f"{base_url}/chat/completions",
                     json={
@@ -99,12 +109,16 @@ Select the optimal template to uncover maximum vulnerabilities on this target.""
                         ],
                         "temperature": 0.1,
                         "max_tokens": 250,
+                        "keep_alive": "30m",
                     },
                 )
                 if resp.status_code == 200:
                     raw_content = resp.json()["choices"][0]["message"]["content"].strip()
                     cleaned = re.sub(r"^```json\s*", "", raw_content, flags=re.MULTILINE)
                     cleaned = re.sub(r"^```\s*", "", cleaned, flags=re.MULTILINE).strip()
+                    m = re.search(r"\{.*\}", cleaned, re.DOTALL)
+                    if m:
+                        cleaned = m.group(0)
                     parsed = json.loads(cleaned)
 
                     chosen_id = parsed.get("selected_template_id", "").strip()
@@ -120,6 +134,40 @@ Select the optimal template to uncover maximum vulnerabilities on this target.""
                         )
         except Exception:
             continue
+
+    # Optional local Ollama CLI fallback when HTTP loopback is proxy-restricted (off in unit tests unless ORVYN_ENABLE_OLLAMA_CLI=1)
+    if os.environ.get("ORVYN_ENABLE_OLLAMA_CLI") == "1":
+        import shutil
+        import subprocess
+        if shutil.which("ollama"):
+            try:
+                prompt_text = f"{SYSTEM_PROMPT}\n\n{user_prompt}"
+                proc = subprocess.run(
+                    ["ollama", "run", OLLAMA_MODEL, prompt_text],
+                    capture_output=True,
+                    text=True,
+                    timeout=min(max(timeout_sec, 45.0), 90.0),
+                )
+                if proc.returncode == 0 and proc.stdout:
+                    raw_content = proc.stdout.strip()
+                    cleaned = re.sub(r"^```json\s*", "", raw_content, flags=re.MULTILINE)
+                    cleaned = re.sub(r"^```\s*", "", cleaned, flags=re.MULTILINE).strip()
+                    m = re.search(r"\{.*\}", cleaned, re.DOTALL)
+                    if m:
+                        parsed = json.loads(m.group(0))
+                        chosen_id = parsed.get("selected_template_id", "").strip()
+                        matched_template = template_registry.get_template(chosen_id)
+                        if matched_template:
+                            return TemplateSelectionResult(
+                                selected_template_id=matched_template.id,
+                                template_name=matched_template.name,
+                                confidence=int(parsed.get("confidence", 85)),
+                                reasoning=str(parsed.get("reasoning", f"Selected by Qwen 2.5 CLI for {tech_str}")),
+                                recommended_nuclei_tags=parsed.get("recommended_nuclei_tags", matched_template.nuclei_tags),
+                                is_llm_decided=True,
+                            )
+            except Exception:
+                pass
 
     # Fallback to rule-based heuristic recommendation if LLM is offline or unparseable
     fallback_template = template_registry.recommend_template_for_tech(technologies, open_ports)
